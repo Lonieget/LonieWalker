@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/layout_left_menu"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="8dp"
+    android:gravity="center_horizontal"
+    android:background="@drawable/button_round">
+
+
+
+    <ImageButton
+        android:id="@+id/btn_menu"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:src="@drawable/ic_menu"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="選單" />
+
+    <ImageButton
+        android:id="@+id/btn_lock"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:src="@drawable/ic_lock_open"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="鎖定" />
+
+    <ImageView
+        android:id="@+id/tv_current_status"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_marginTop="4dp"
+        android:src="@drawable/ic_directions_walk"
+        android:contentDescription="當前速度" />
+    <LinearLayout
+        android:id="@+id/layout_speed_menu"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+        <ImageButton android:id="@+id/btn_walk"
+            android:layout_width="40dp" android:layout_height="40dp"
+            android:src="@drawable/ic_directions_walk"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="走路" />
+        <ImageButton android:id="@+id/btn_run"
+            android:layout_width="40dp" android:layout_height="40dp"
+            android:src="@drawable/ic_directions_run"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="跑步" />
+        <ImageButton android:id="@+id/btn_bike"
+            android:layout_width="40dp" android:layout_height="40dp"
+            android:src="@drawable/ic_directions_bike"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="騎車" />
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="4dp"
+            android:background="#33FFFFFF" />
+        <ImageButton android:id="@+id/btn_record_location"
+            android:layout_width="40dp" android:layout_height="40dp"
+            android:src="@drawable/ic_record_location"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="紀錄當前位置" />
+    </LinearLayout>
+
+</LinearLayout>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/layout_joystick_container"
+    android:layout_width="140dp"
+    android:layout_height="140dp">
+
+    <View
+        android:id="@+id/joystick_base"
+        android:layout_width="100dp"
+        android:layout_height="100dp"
+        android:layout_gravity="center"
+        android:background="@drawable/button_round"
+        android:alpha="0.3" />
+
+    <View
+        android:id="@+id/joystick_stick"
+        android:layout_width="50dp"
+        android:layout_height="50dp"
+        android:layout_gravity="center"
+        android:background="@android:drawable/presence_online"
+        android:elevation="4dp" />
+</FrameLayout>

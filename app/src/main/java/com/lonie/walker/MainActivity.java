@@ -1,9 +1,11 @@
 package com.lonie.walker;
 
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
@@ -12,7 +14,9 @@ import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Toast;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -28,11 +32,13 @@ public class MainActivity extends AppCompatActivity {
 
     private ClipboardManager.OnPrimaryClipChangedListener clipListener;
     private ClipboardManager clipboard;
+    private BroadcastReceiver locationReceiver;
 
     private static final String PREFS_NAME = "LonieWalkerPrefs";
     private static final String KEY_SAVED_LIST = "saved_location_list";
 
     private EditText etLat, etLon, etName;
+    private Button btnStart;
     private List<LocationItem> savedLocations = new ArrayList<>();
     private LocationAdapter adapter;
     private Gson gson = new Gson();
@@ -46,9 +52,8 @@ public class MainActivity extends AppCompatActivity {
         etLat = findViewById(R.id.et_lat);
         etLon = findViewById(R.id.et_lon);
         etName = findViewById(R.id.et_location_name);
-        Button btnStart = findViewById(R.id.btnStart);
+        btnStart = findViewById(R.id.btnStart);
         Button btnSave = findViewById(R.id.btn_save_location);
-        Button btnOpenMaps = findViewById(R.id.btn_open_google_maps);
         RecyclerView rvLocations = findViewById(R.id.rv_saved_locations);
 
         // --- 新增：WebView 初始化 (建議放在 onCreate) ---
@@ -73,6 +78,7 @@ public class MainActivity extends AppCompatActivity {
         });
         rvLocations.setLayoutManager(new LinearLayoutManager(this));
         rvLocations.setAdapter(adapter);
+        adapter.setOnItemLongClickListener((item, position) -> showEditOrDeleteDialog(item, position));
 
         // 4. 剪貼簿監聽邏輯
         clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -92,20 +98,76 @@ public class MainActivity extends AppCompatActivity {
 
         // 5. 其他按鈕邏輯...
         btnSave.setOnClickListener(v -> saveCurrentLocation());
-        btnStart.setOnClickListener(v -> checkPermissionsAndStart());
-        if (btnOpenMaps != null) {
-            btnOpenMaps.setOnClickListener(v -> { /* 跳轉地圖代碼... */ });
-        }
+        btnStart.setOnClickListener(v -> {
+            if (LonieWalkerService.isRunning) {
+                stopService(new Intent(MainActivity.this, LonieWalkerService.class));
+                btnStart.postDelayed(this::updateStartButtonUI, 200);
+            } else {
+                checkPermissionsAndStart();
+            }
+        });
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        // 只需要檢查剪貼簿就好，不要在這裡重新 loadData (會導致地圖一直刷新)
         checkClipboardForCoordinates();
+        updateStartButtonUI();
+        checkPermissionsOnStart();
+        // 註冊「紀錄當前位置」廣播接收器
+        locationReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                double lat = intent.getDoubleExtra("lat", 0.0);
+                double lon = intent.getDoubleExtra("lon", 0.0);
+                etLat.setText(String.format("%.6f", lat));
+                etLon.setText(String.format("%.6f", lon));
+                // 彈出對話框讓使用者命名後儲存
+                EditText nameInput = new EditText(MainActivity.this);
+                nameInput.setHint("輸入地點名稱");
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("紀錄當前位置")
+                        .setMessage(String.format("座標：%.6f, %.6f", lat, lon))
+                        .setView(nameInput)
+                        .setPositiveButton("儲存", (dialog, which) -> {
+                            String name = nameInput.getText().toString().trim();
+                            if (!name.isEmpty()) {
+                                etName.setText(name);
+                                saveCurrentLocation();
+                            } else {
+                                Toast.makeText(MainActivity.this, "請輸入名稱", Toast.LENGTH_SHORT).show();
+                            }
+                        })
+                        .setNegativeButton("取消", null)
+                        .show();
+            }
+        };
+        LocalBroadcastManager.getInstance(this).registerReceiver(
+                locationReceiver, new IntentFilter("com.lonie.walker.RECORD_LOCATION"));
+    }
+
+    private void updateStartButtonUI() {
+        if (btnStart != null) {
+            if (LonieWalkerService.isRunning) {
+                btnStart.setText(" 停止 LonieWalker 搖桿");
+                btnStart.setBackgroundTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#F44336")));
+            } else {
+                btnStart.setText(" 啟動 LonieWalker 搖桿");
+                btnStart.setBackgroundTintList(null);
+            }
+        }
     }
 
     // --- 新增：務必加入 onDestroy 釋放資源 ---
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // 離開畫面時取消廣播，避免當 App 在背景時彈出對話框
+        if (locationReceiver != null) {
+            LocalBroadcastManager.getInstance(this).unregisterReceiver(locationReceiver);
+            locationReceiver = null;
+        }
+    }
     @Override
     protected void onDestroy() {
         super.onDestroy();
@@ -172,6 +234,77 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void showEditOrDeleteDialog(LocationItem item, int position) {
+        String[] options = {"✔️ 修改", "🗑️ 刪除"};
+        new AlertDialog.Builder(this)
+                .setTitle(item.name)
+                .setItems(options, (dialog, which) -> {
+                    if (which == 0) {
+                        // --- 修改 ---
+                        android.widget.LinearLayout layout = new android.widget.LinearLayout(this);
+                        layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+                        layout.setPadding(48, 16, 48, 0);
+
+                        EditText nameEdit = new EditText(this);
+                        nameEdit.setHint("地點名稱");
+                        nameEdit.setText(item.name);
+
+                        EditText latEdit = new EditText(this);
+                        latEdit.setHint("緯度");
+                        latEdit.setText(String.valueOf(item.lat));
+                        latEdit.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+
+                        EditText lonEdit = new EditText(this);
+                        lonEdit.setHint("經度");
+                        lonEdit.setText(String.valueOf(item.lon));
+                        lonEdit.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+
+                        layout.addView(nameEdit);
+                        layout.addView(latEdit);
+                        layout.addView(lonEdit);
+
+                        new AlertDialog.Builder(this)
+                                .setTitle("修改地點")
+                                .setView(layout)
+                                .setPositiveButton("儲存", (d2, w2) -> {
+                                    String newName = nameEdit.getText().toString().trim();
+                                    String newLatStr = latEdit.getText().toString().trim();
+                                    String newLonStr = lonEdit.getText().toString().trim();
+                                    if (newName.isEmpty() || newLatStr.isEmpty() || newLonStr.isEmpty()) {
+                                        Toast.makeText(this, "請完整填寫所有欄位", Toast.LENGTH_SHORT).show();
+                                        return;
+                                    }
+                                    try {
+                                        item.name = newName;
+                                        item.lat = Double.parseDouble(newLatStr);
+                                        item.lon = Double.parseDouble(newLonStr);
+                                        saveToPrefs();
+                                        adapter.notifyItemChanged(position);
+                                        Toast.makeText(this, "✅ 已更新", Toast.LENGTH_SHORT).show();
+                                    } catch (NumberFormatException e) {
+                                        Toast.makeText(this, "座標格式錯誤", Toast.LENGTH_SHORT).show();
+                                    }
+                                })
+                                .setNegativeButton("取消", null)
+                                .show();
+                    } else {
+                        // --- 刪除 ---
+                        new AlertDialog.Builder(this)
+                                .setTitle("刪除地點")
+                                .setMessage("確定要刪除「" + item.name + "」？")
+                                .setPositiveButton("刪除", (d2, w2) -> {
+                                    savedLocations.remove(position);
+                                    saveToPrefs();
+                                    adapter.notifyItemRemoved(position);
+                                    Toast.makeText(this, "已刪除", Toast.LENGTH_SHORT).show();
+                                })
+                                .setNegativeButton("取消", null)
+                                .show();
+                    }
+                })
+                .show();
+    }
+
     private void saveToPrefs() {
         String json = gson.toJson(savedLocations);
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
@@ -218,16 +351,53 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void checkPermissionsAndStart() {
+    private void checkPermissionsOnStart() {
         if (!PermissionUtils.canDrawOverlays(this)) {
-            PermissionUtils.goToOverlaySettings(this);
+            showPermissionDialog(
+                    "⚠️ 需要懸浮窗權限",
+                    "LonieWalker 需要「顯示在其他應用程式上方」的權限，才能顯示搖桿浮動窗。\n\n請點擊「前往認證」，對本應用程式開啟權限。",
+                    () -> PermissionUtils.goToOverlaySettings(this)
+            );
             return;
         }
         if (!PermissionUtils.isMockLocationEnabled(this)) {
-            PermissionUtils.goToDeveloperSettings(this);
+            showPermissionDialog(
+                    "⚠️ 需要模擬位置權限",
+                    "LonieWalker 需要在「開發者選項」中被設定為「模擬位置應用程式」才能模擬 GPS。\n\n請點擊「前往認證」，在「選擇模擬位置應用程式」選擇 LonieWalker。",
+                    () -> PermissionUtils.goToDeveloperSettings(this)
+            );
+        }
+    }
+
+    private void showPermissionDialog(String title, String message, Runnable onGrant) {
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(message)
+                .setCancelable(false)
+                .setPositiveButton("前往認證", (d, w) -> onGrant.run())
+                .setNegativeButton("稍後再說", null)
+                .show();
+    }
+
+    private void checkPermissionsAndStart() {
+        if (!PermissionUtils.canDrawOverlays(this)) {
+            showPermissionDialog(
+                    "⚠️ 需要懸浮窗權限",
+                    "LonieWalker 需要「顯示在其他應用程式上方」的權限。\n\n請點擊「前往認證」開啟權限。",
+                    () -> PermissionUtils.goToOverlaySettings(this)
+            );
+            return;
+        }
+        if (!PermissionUtils.isMockLocationEnabled(this)) {
+            showPermissionDialog(
+                    "⚠️ 需要模擬位置權限",
+                    "LonieWalker 需要在「開發者選項」中被設定為「模擬位置應用程式」。\n\n請點擊「前往認證」後，在「選擇模擬位置應用程式」選擇 LonieWalker。",
+                    () -> PermissionUtils.goToDeveloperSettings(this)
+            );
             return;
         }
         try {
+
             double lat = Double.parseDouble(etLat.getText().toString());
             double lon = Double.parseDouble(etLon.getText().toString());
             startWalkerService(lat, lon);
@@ -245,5 +415,6 @@ public class MainActivity extends AppCompatActivity {
         } else {
             startService(intent);
         }
+        btnStart.postDelayed(this::updateStartButtonUI, 200);
     }
 }
